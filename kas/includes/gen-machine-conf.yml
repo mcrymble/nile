@@ -10,8 +10,7 @@ header:
 #
 # The locked commit must match the one meta-xilinx records for its
 # meta-xilinx-core/gen-machine-conf submodule, as AMD releases the two as a
-# pair. scripts/regen-machine-conf checks this. To find the right commit after
-# updating meta-xilinx:
+# pair. To find the right commit after updating meta-xilinx:
 #   git -C layers/meta-xilinx ls-tree HEAD meta-xilinx-core/gen-machine-conf
 repos:
   gen-machine-conf:

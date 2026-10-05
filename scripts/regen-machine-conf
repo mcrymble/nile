@@ -37,8 +37,12 @@ cd "$TOP"
 # gen-machine-conf is cloned by kas (kas/includes/gen-machine-conf.yml). Its
 # locked commit must match the one meta-xilinx records for its submodule; keep
 # the two in sync by hand when updating meta-xilinx.
+#
+# gen-machine-conf only uses bitbake to fetch the SDT and build native tools, so
+# any machine works. Use meta-xilinx's stock versal-generic rather than
+# $MACHINE, whose conf requires the generated files this replaces.
 ./kas-container shell "kas/targets/nile-image-dev_$MACHINE.yml" -c "
-'$TOP/layers/gen-machine-conf/gen-machine-conf' parse-sdt --hw-description '$SDT' \
+MACHINE=versal-generic '$TOP/layers/gen-machine-conf/gen-machine-conf' parse-sdt --hw-description '$SDT' \
 	--machine-name $GEN_NAME -c '$OUT/conf' --output '$OUT/output'
 "
 
