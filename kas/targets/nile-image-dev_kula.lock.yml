@@ -12,6 +12,8 @@ overrides:
       commit: e44e4a3b4abe9cc5fdfe75c43181ba82750f6865
     meta-openembedded:
       commit: 2759d8870ea387b76c902070bed8a6649ff47b56
+    meta-rauc:
+      commit: d63878f20eba7a85ecf53566e7a3377e78bb46ac
     meta-virtualization:
       commit: f92518e20530edfebca45e4170e11460949a5303
     meta-xilinx:

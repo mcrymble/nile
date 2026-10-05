@@ -13,9 +13,12 @@ IMAGE_INSTALL = "\
     tcpdump \
     "
 
+# A/B update tooling, common to all IBA boards.
+IMAGE_INSTALL:append:iba = " libubootenv-bin"
+IMAGE_INSTALL:append:iba = " rauc"
+
+# Drivers for PL IP present only in the kula design.
 IMAGE_INSTALL:append:kula = " host-arm-net-mod"
-IMAGE_INSTALL:append:kula = " libubootenv-bin"
-IMAGE_INSTALL:append:kula = " rauc"
 IMAGE_INSTALL:append:kula = " host-arm-dma-mod"
 IMAGE_INSTALL:append:kula = " host-arm-dma-user"
 
