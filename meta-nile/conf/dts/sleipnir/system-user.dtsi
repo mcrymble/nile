@@ -1,38 +1,6 @@
 / {
-	aliases {
-		serial0 = &serial0;
-		serial1 = &dcc;
-	};
-
-	/*
-	 * TODO(sleipnir-bringup): replace with the real Sleipnir DRAM map.
-	 *
-	 * The value below is a placeholder copied from kula (2 GB at 0) and is
-	 * almost certainly WRONG for Sleipnir, which populates four LPDDR4X banks
-	 * behind four DDRMCs at non-contiguous NoC addresses. If this is left as-is
-	 * Linux will silently use only the region described here and ignore the
-	 * rest of physical memory.
-	 *
-	 * Take the addresses and sizes from the NoC/DDRMC address ranges in the
-	 * Vivado block design, and add one memory node per contiguous region.
-	 */
-	memory@0 {
-		device_type = "memory";
-		reg = <0x0 0x00000000 0x0 0x80000000>;
+	/* serial0 is the PL MDM JTAG UART; clk_ignore_unused keeps PS clocks to the PL running. */
+	chosen {
+		bootargs = "console=ttyUL0,115200 earlycon clk_ignore_unused";
 	};
 };
-
-/*
- * TODO(sleipnir-bringup): decide the PCIe configuration.
- *
- * On Sleipnir the Versal CPM5 links are PCIe *endpoints* into the Broadcom
- * switch on the OCP carrier -- the APU is not a root complex -- so the Linux
- * host controller drivers should almost certainly stay disabled, as they are on
- * kula. Uncomment once the node labels have been confirmed against the
- * generated cortexa72-linux.dts (the CPM4 label used on kula will not exist on
- * a Premium device).
- *
- * &cpm5_pcie {
- *     status = "disabled";
- * };
- */
