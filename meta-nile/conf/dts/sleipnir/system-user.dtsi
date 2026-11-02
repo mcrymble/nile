@@ -4,3 +4,9 @@
 		bootargs = "console=ttyUL0,115200 earlycon clk_ignore_unused";
 	};
 };
+
+// Linux uartlite fails to probe without current-speed; the MDM JTAG UART ignores the value.
+&mdm_0 {
+	current-speed = <115200>;
+};
+
