@@ -1,0 +1,193 @@
+#!/bin/bash
+#
+# Regenerate the lopper-derived machine configuration for an SDT-based AMD
+# (Xilinx) machine using gen-machine-conf, and copy the generated files into
+# meta-nile.
+#
+# Run this whenever the hardware export (SDT_URI in the machine .conf) changes,
+# or after updating meta-xilinx, then review and commit the result.
+#
+# By default the SDT is the one the build itself uses: the sdt-artifacts recipe
+# fetches SDT_URI and gen-machine-conf runs against its deployed output, so the
+# generated files always match the hardware the image is built for.
+#
+# Files are split into two groups:
+#
+#  * Generated, copied into meta-nile as-is (do not hand edit these):
+#      conf/dts/<machine>/*.dts
+#      conf/machine/include/<machine>/<machine>-*-{features,libxil}.conf
+#      conf/multiconfig/<machine>-*.conf
+#
+#  * Templates, which meta-nile maintains by hand instead:
+#      conf/machine/<machine>.conf      (we keep our own machine conf, sharing
+#                                        common settings via include files)
+#      conf/machine/include/<machine>/microblaze.inc
+#    These are saved as *.generated reference copies next to the generated
+#    include files. If a reference copy changes (e.g. after a meta-xilinx
+#    update), port the change into the hand-maintained files.
+#
+# Hand-maintained files such as conf/dts/<machine>/system-user.dtsi are never
+# touched.
+
+set -euo pipefail
+
+SCRIPT_ROOT=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
+REPO_ROOT=$(realpath "$SCRIPT_ROOT/..")
+LAYER_CONF="$REPO_ROOT/meta-nile/conf"
+GMC="$REPO_ROOT/layers/meta-xilinx/meta-xilinx-core/gen-machine-conf/gen-machine-conf"
+
+usage() {
+	cat <<EOF
+Usage: $(basename "$0") [options] <machine>
+
+Regenerate gen-machine-conf output for <machine> and update meta-nile/conf.
+
+Options:
+  -k, --kas-file FILE        kas file to use
+                             (default: kas/targets/nile-image-dev_<machine>.yml)
+  -s, --hw-description DIR   generate from a local SDT directory instead of the
+                             SDT_URI used by the build. DIR must be inside
+                             $REPO_ROOT so the kas container can see it.
+                             Remember to update SDT_URI to the same export
+                             before committing.
+  -h, --help                 show this help
+EOF
+}
+
+KAS_FILE=""
+HW_DESC=""
+MACHINE=""
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-k|--kas-file) KAS_FILE="$2"; shift 2 ;;
+	-s|--hw-description) HW_DESC="$2"; shift 2 ;;
+	-h|--help) usage; exit 0 ;;
+	-*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+	*)
+		if [ -n "$MACHINE" ]; then
+			echo "Only one machine may be given" >&2; exit 1
+		fi
+		MACHINE="$1"; shift ;;
+	esac
+done
+
+if [ -z "$MACHINE" ]; then
+	usage >&2
+	exit 1
+fi
+
+KAS_FILE="${KAS_FILE:-kas/targets/nile-image-dev_${MACHINE}.yml}"
+if [ ! -f "$REPO_ROOT/$KAS_FILE" ]; then
+	echo "kas file not found: $KAS_FILE" >&2
+	exit 1
+fi
+
+if [ ! -f "$LAYER_CONF/machine/$MACHINE.conf" ]; then
+	echo "Machine conf not found: meta-nile/conf/machine/$MACHINE.conf" >&2
+	exit 1
+fi
+
+if [ -n "$HW_DESC" ]; then
+	HW_DESC=$(realpath "$HW_DESC")
+	if [ ! -f "$HW_DESC/system-top.dts" ]; then
+		echo "No system-top.dts in $HW_DESC" >&2
+		exit 1
+	fi
+	case "$HW_DESC/" in
+	"$REPO_ROOT"/*) ;;
+	*)
+		echo "$HW_DESC is not inside $REPO_ROOT and won't be visible in the kas container" >&2
+		exit 1 ;;
+	esac
+fi
+
+# Scratch output lives in the build directory, which is mounted at the same
+# path inside the kas container.
+WORK="$REPO_ROOT/build/gen-machine-conf/$MACHINE"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+
+if [ -n "$HW_DESC" ]; then
+	SDT_CMD="sdt='$HW_DESC'"
+else
+	SDT_CMD="bitbake sdt-artifacts
+deploy=\$(bitbake-getvar -q -r sdt-artifacts --value DEPLOY_DIR_IMAGE | tail -n1)
+sdt=\$(realpath \"\$deploy/system-dt\")"
+fi
+
+echo "### Running gen-machine-conf for $MACHINE ($KAS_FILE)"
+cd "$REPO_ROOT"
+./kas-container shell "$KAS_FILE" -c "
+set -e
+$SDT_CMD
+echo \"### Using SDT: \$sdt\"
+'$GMC' parse-sdt \
+	--hw-description \"\$sdt\" \
+	--machine-name '$MACHINE' \
+	-c '$WORK/conf' \
+	--output '$WORK/output'
+"
+
+GEN="$WORK/conf"
+if [ ! -f "$GEN/machine/$MACHINE.conf" ]; then
+	echo "gen-machine-conf did not produce machine/$MACHINE.conf; see $WORK/output/gen-machineconf.log" >&2
+	exit 1
+fi
+
+# copy_generated <src dir> <dest dir> <glob>...
+# Copy generated files, and warn about files in dest matching the same globs
+# that gen-machine-conf no longer produces.
+copy_generated() {
+	local src="$1" dest="$2"
+	shift 2
+	mkdir -p "$dest"
+	local pattern f found=0
+	for pattern in "$@"; do
+		for f in "$src"/$pattern; do
+			[ -e "$f" ] || continue
+			cp "$f" "$dest/"
+			found=1
+		done
+		for f in "$dest"/$pattern; do
+			[ -e "$f" ] || continue
+			if [ ! -e "$src/$(basename "$f")" ]; then
+				echo "WARNING: ${f#"$REPO_ROOT"/} is no longer generated; remove it if it is unused" >&2
+			fi
+		done
+	done
+	if [ "$found" = 0 ]; then
+		echo "WARNING: nothing generated for ${dest#"$REPO_ROOT"/} ($*)" >&2
+	fi
+}
+
+INC_DIR="$LAYER_CONF/machine/include/$MACHINE"
+
+copy_generated "$GEN/dts/$MACHINE" "$LAYER_CONF/dts/$MACHINE" '*.dts'
+copy_generated "$GEN/machine/include/$MACHINE" "$INC_DIR" '*-features.conf' '*-libxil.conf'
+copy_generated "$GEN/multiconfig" "$LAYER_CONF/multiconfig" "$MACHINE-*.conf"
+
+# Template reference copies. The SDT_URI lines contain the local path the SDT
+# was read from, so blank them out to keep the reference stable.
+sed -E 's#^(SDT_URI(\[[^]]*\])?) = .*#\1 = "<set in meta-nile machine conf>"#' \
+	"$GEN/machine/$MACHINE.conf" > "$INC_DIR/$MACHINE.conf.generated"
+cp "$GEN/machine/include/$MACHINE/microblaze.inc" "$INC_DIR/microblaze.inc.generated"
+
+echo
+echo "### Done. Full gen-machine-conf output: ${WORK#"$REPO_ROOT"/}"
+echo "### Changes in meta-nile:"
+git -C "$REPO_ROOT" status --short -- \
+	"meta-nile/conf/dts/$MACHINE" "meta-nile/conf/machine/include/$MACHINE" "meta-nile/conf/multiconfig"
+
+REFS=("meta-nile/conf/machine/include/$MACHINE/$MACHINE.conf.generated"
+      "meta-nile/conf/machine/include/$MACHINE/microblaze.inc.generated")
+if [ -n "$(git -C "$REPO_ROOT" status --porcelain -- "${REFS[@]}")" ]; then
+	cat <<EOF
+
+### NOTE: the gen-machine-conf templates changed (or are new). Review them
+### (git diff, or the files themselves if new):
+###   ${REFS[*]}
+### and port any relevant changes into meta-nile/conf/machine/$MACHINE.conf and
+### the include files it uses (e.g. versal-gen1-iba.inc, versal-gen1-microblaze.inc).
+EOF
+fi
