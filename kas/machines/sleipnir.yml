@@ -2,6 +2,7 @@ header:
   version: 19
   includes:
     - kas/includes/meta-xilinx.yml
+    - kas/includes/gen-machine-conf.yml
     - kas/includes/meta-virtualization.yml
     - kas/includes/meta-rauc.yml
     - kas/includes/xilinx-device-common.yml

@@ -28,13 +28,20 @@
 #
 # Hand-maintained files such as conf/dts/<machine>/system-user.dtsi are never
 # touched.
+#
+# gen-machine-conf itself is cloned by kas for machines that include
+# kas/includes/gen-machine-conf.yml. Its locked commit must match the one
+# meta-xilinx expects; the script stops with an error if it doesn't.
 
 set -euo pipefail
 
 SCRIPT_ROOT=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
 REPO_ROOT=$(realpath "$SCRIPT_ROOT/..")
 LAYER_CONF="$REPO_ROOT/meta-nile/conf"
-GMC="$REPO_ROOT/layers/meta-xilinx/meta-xilinx-core/gen-machine-conf/gen-machine-conf"
+META_XILINX="$REPO_ROOT/layers/meta-xilinx"
+# gen-machine-conf is cloned by kas (kas/includes/gen-machine-conf.yml)
+GMC_DIR="$REPO_ROOT/layers/gen-machine-conf"
+GMC="$GMC_DIR/gen-machine-conf"
 
 usage() {
 	cat <<EOF
@@ -118,8 +125,21 @@ fi
 
 echo "### Running gen-machine-conf for $MACHINE ($KAS_FILE)"
 cd "$REPO_ROOT"
+# The check runs inside the container, after kas has checked out the locked
+# revisions of both repos.
 ./kas-container shell "$KAS_FILE" -c "
 set -e
+if [ ! -x '$GMC' ]; then
+	echo 'ERROR: $GMC not found; is kas/includes/gen-machine-conf.yml included for $MACHINE?' >&2
+	exit 1
+fi
+want=\$(git -C '$META_XILINX' ls-tree HEAD meta-xilinx-core/gen-machine-conf | awk '{print \$3}')
+have=\$(git -C '$GMC_DIR' rev-parse HEAD)
+if [ \"\$want\" != \"\$have\" ]; then
+	echo \"ERROR: gen-machine-conf is at \$have, but meta-xilinx expects \$want.\" >&2
+	echo \"Set gen-machine-conf to \$want in ${KAS_FILE%.yml}.lock.yml (see kas/includes/gen-machine-conf.yml).\" >&2
+	exit 1
+fi
 $SDT_CMD
 echo \"### Using SDT: \$sdt\"
 '$GMC' parse-sdt \
